@@ -3,18 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Merry Xmas Na Yêu (Optimized)</title>
+    <title>Merry Xmas Na Yêu (Smart Optimized)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Pinyon+Script&display=swap" rel="stylesheet">
     <style>
         body{margin:0;overflow:hidden;background-color:#0f0505;font-family:'Cinzel',serif;user-select:none; -webkit-tap-highlight-color: transparent;}
         
-        /* BACKGROUND & LAYERS */
         #bg-gradient {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -2;
             background: radial-gradient(circle at 50% 40%, #7b0d1e 0%, #4a0e16 50%, #1a0505 100%);
-            will-change: opacity; /* Tối ưu render */
         }
         
         #black-void {
@@ -28,12 +26,6 @@
             background: radial-gradient(circle, transparent 60%, rgba(20, 0, 5, 0.4) 100%);
         }
 
-        #background-image {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
-            object-fit: cover; object-position: center center;
-            z-index: -1; opacity: 0.2; mix-blend-mode: overlay;
-        }
-
         #canvas-container{width:100vw;height:100vh;position:absolute;top:0;left:0;z-index:2;}
         
         #firework-canvas {
@@ -45,7 +37,7 @@
         
         #main-title {
             font-family: 'Pinyon Script', cursive; font-size: 15vw; color: #eebb66; margin: 0; 
-            text-shadow: 0 2px 5px rgba(255, 215, 0, 0.3); /* Giảm blur radius để nhẹ hơn */
+            text-shadow: 0 2px 5px rgba(255, 215, 0, 0.3);
             animation: floatTitle 4s ease-in-out infinite;
             background: linear-gradient(to bottom, #fceabb 0%, #fccd4d 50%, #f8b500 51%, #fbdf93 100%);
             -webkit-background-clip: text; -webkit-text-fill-color: transparent; 
@@ -116,7 +108,7 @@
     <div id="black-void"></div>
     <div id="bg-gradient"></div>
     <div id="frost-overlay"></div>
-    <img id="background-image" src="./back.png" alt="Background" onerror="this.style.display='none'">
+    
     <div id="canvas-container"></div>
     <canvas id="firework-canvas"></canvas>
 
@@ -134,7 +126,7 @@
     <div id="lyrics-container"><span id="lyrics-text">...</span></div>
     
     <div id="webcam-wrapper">
-        <div id="cam-stats">SCAN | CAMERAMOD | TRACKING</div>
+        <div id="cam-stats">SCAN | AI-LITE</div>
         <canvas id="webcam-canvas"></canvas>
     </div>
 
@@ -149,14 +141,20 @@
         import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
         import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
-        // --- OPTIMIZATION FLAGS ---
+        // --- CẤU HÌNH SMART OPTIMIZATION ---
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 800;
-        const ENABLE_SHADOWS = !isMobile; // Tắt shadow trên mobile
-        const ENABLE_POST_PROCESSING = !isMobile; // Tắt hiệu ứng nặng trên mobile
         
-        const TOTAL_PHOTOS = isMobile ? 8 : 20; // Giảm số lượng ảnh trên mobile
-        const PARTICLE_RATIO = isMobile ? 0.3 : 1.0; // Giảm mạnh số lượng hạt trên mobile
+        // Vẫn bật hiệu ứng đẹp, nhưng sẽ tinh chỉnh thông số
+        const ENABLE_POST_PROCESSING = true; 
         
+        // Giảm số lượng để đỡ lag
+        const TOTAL_PHOTOS = isMobile ? 8 : 20; 
+        const PARTICLE_RATIO = isMobile ? 0.3 : 1.0; 
+        
+        // QUAN TRỌNG: Tốc độ quét AI. Mobile quét chậm lại để dành CPU cho việc khác
+        // Số frame bỏ qua trước khi quét lần tiếp theo
+        const AI_SKIP_FRAMES = isMobile ? 8 : 2; 
+
         const LYRICS_DATA = [{time:0.00,text:"Last Christmas, I gave you my heart"},{time:4.00,text:"But the very next day, you gave it away"},{time:7.13,text:"Last Christmas, I gave you my heart"},{time:11.08,text:"But the very next day, you gave it away"},{time:15.08,text:"This year, to save me from tears"},{time:18.99,text:"I'll give it to someone special"},{time:23.12,text:"Last Christmas, I gave you my heart"},{time:27.02,text:"But the very next day, you gave it away"},{time:31.06,text:"This year, to save me from tears"},{time:34.97,text:"I'll give it to someone special"}];
         
         const zFactor = isMobile ? 1.4 : 1.0;
@@ -180,7 +178,13 @@
         let scene, camera, renderer, composer, bloomPass, carModel, mixer, particleSystems = {}, textureCache = {}, polaroidTextures = [], polaroidGroup, clock = new THREE.Clock(), bgParticleGroup;
         let isGalleryMode = false, lastGesture = 'NONE', isZoomedIn = false, lastSwitchTime = 0, lastDropTime = 0, jarOffsetY = 0, inspectedPhoto = null;
         const SWITCH_COOLDOWN = 1.0;
-        const STATE = { hand: { detected: false, x: 0.5, y: 0.5, gesture: 'NONE' }, rotation: { currentY: 0, currentX: 0 } };
+        
+        // Target Rotation dùng để làm mượt chuyển động khi AI update chậm
+        const STATE = { 
+            hand: { detected: false, x: 0.5, y: 0.5, gesture: 'NONE' }, 
+            targetRotation: { x: 0, y: 0 },
+            currentRotation: { x: 0, y: 0 }
+        };
         
         let isFireworkMode = false;
         
@@ -188,8 +192,7 @@
         let isTouching = false;
         let touchLastTap = 0;
 
-        // Giảm số lượng pháo hoa trên mobile
-        const FW_CONFIG = { particleCount: isMobile ? 80 : 500, explosionRadius: 25, friction: 0.98, gravity: 0.04, focalLength: 800, autoFireRate: isMobile ? 150 : 100 };
+        const FW_CONFIG = { particleCount: isMobile ? 60 : 500, explosionRadius: 25, friction: 0.98, gravity: 0.04, focalLength: 800, autoFireRate: isMobile ? 120 : 100 };
         let fwCanvas, fwCtx, fwWidth, fwHeight, fwCx, fwCy;
         let fwParticles = [];
         let fwFireworks = [];
@@ -213,7 +216,7 @@
                 this.vx = speed * Math.sin(phi) * Math.cos(theta);
                 this.vy = speed * Math.sin(phi) * Math.sin(theta);
                 this.vz = speed * Math.cos(phi);
-                this.alpha = 1; this.decay = fwRandom(0.01, 0.02); // Tăng tốc độ biến mất để giảm tải
+                this.alpha = 1; this.decay = fwRandom(0.015, 0.03); 
                 this.last2Dx = 0; this.last2Dy = 0; this.hasMoved = false;
             }
             update() {
@@ -223,7 +226,7 @@
                 this.alpha -= this.decay;
             }
             draw() {
-                if(this.alpha <= 0.1) return; // Bỏ qua nếu quá mờ
+                if(this.alpha <= 0.1) return; 
                 const scale = FW_CONFIG.focalLength / (FW_CONFIG.focalLength + this.z);
                 const screenX = fwCx + this.x * scale; const screenY = fwCy + this.y * scale;
                 if (scale < 0) return;
@@ -333,9 +336,7 @@
                 overlay.style.opacity = 0;
                 setTimeout(() => overlay.remove(), 500);
                 initTouchControls(); 
-                audio.play().catch(e => {
-                    console.log("Không thể phát nhạc:", e);
-                });
+                audio.play().catch(e => { console.log("Audio Error:", e); });
             });
 
             const container = document.getElementById('canvas-container');
@@ -343,26 +344,24 @@
             camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 1000);
             camera.position.set(0, 0, SCENE_CONFIG.camZFar);
             
-            renderer = new THREE.WebGLRenderer({ antialias: !isMobile, alpha: true, powerPreference: "high-performance" }); 
+            // --- RENDERER OPTIMIZATION ---
+            renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" }); 
             renderer.setSize(window.innerWidth, window.innerHeight);
-            // Giảm pixel ratio trên mobile để nhẹ máy
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.0 : 2));
+            // Giới hạn độ phân giải ở mức 1.0 (không dùng Retina để nhẹ máy)
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
             renderer.toneMappingExposure = 1.0;
             
-            if(ENABLE_SHADOWS) {
-                renderer.shadowMap.enabled = true; 
-                renderer.shadowMap.type = THREE.PCFSoftShadowMap; 
-            }
             container.appendChild(renderer.domElement);
 
-            // Chỉ dùng Composer (Post-processing) nếu không phải mobile
             if(ENABLE_POST_PROCESSING) {
                 const renderScene = new RenderPass(scene, camera);
                 composer = new EffectComposer(renderer);
                 composer.addPass(renderScene);
 
-                bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+                // Giảm độ phân giải của Bloom pass để nhẹ hơn
+                const bloomRes = new THREE.Vector2(window.innerWidth/2, window.innerHeight/2);
+                bloomPass = new UnrealBloomPass(bloomRes, 1.5, 0.4, 0.85);
                 bloomPass.threshold = 0.85; bloomPass.strength = 0.8; bloomPass.radius = 0.5;
                 composer.addPass(bloomPass);
             }
@@ -372,10 +371,6 @@
             
             const dirLight = new THREE.DirectionalLight(0xffeebb, 1.2); 
             dirLight.position.set(5, 10, 7); 
-            if(ENABLE_SHADOWS) {
-                dirLight.castShadow = true; 
-                dirLight.shadow.mapSize.width = 1024; dirLight.shadow.mapSize.height = 1024;
-            }
             scene.add(dirLight);
             const redLight = new THREE.PointLight(0xff0000, 0.5, 20); redLight.position.set(-5, 2, 0); scene.add(redLight);
             scene.add(new THREE.AmbientLight(0x404040, 1.0));
@@ -386,9 +381,6 @@
                 carModel = gltf.scene; carModel.scale.setScalar(SCENE_CONFIG.scaleFar);
                 carModel.position.set(SCENE_CONFIG.posFar.x, SCENE_CONFIG.posFar.y, 0);
                 carModel.position.z = -0.5; carModel.rotation.set(0,0,0);
-                if(ENABLE_SHADOWS) {
-                    carModel.traverse((node) => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
-                }
                 if (gltf.animations.length) { mixer = new THREE.AnimationMixer(carModel); mixer.clipAction(gltf.animations[0]).play(); }
                 scene.add(carModel);
             });
@@ -410,51 +402,35 @@
             
             el.addEventListener('touchstart', (e) => {
                 if(e.touches.length === 1) {
-                    touchStartX = e.touches[0].clientX;
-                    touchStartY = e.touches[0].clientY;
-                    isTouching = true;
+                    touchStartX = e.touches[0].clientX; touchStartY = e.touches[0].clientY; isTouching = true;
                 }
             }, {passive: false});
 
             el.addEventListener('touchmove', (e) => {
                 if(!isTouching || isFireworkMode) return;
                 e.preventDefault(); 
-                
                 if(e.touches.length === 1) {
-                    const x = e.touches[0].clientX;
-                    const y = e.touches[0].clientY;
-                    const dx = (x - touchStartX) * 0.005;
-                    const dy = (y - touchStartY) * 0.005;
+                    const x = e.touches[0].clientX; const y = e.touches[0].clientY;
+                    const dx = (x - touchStartX) * 0.005; const dy = (y - touchStartY) * 0.005;
 
                     if(!isGalleryMode) {
-                        STATE.rotation.currentY += dx;
-                        STATE.rotation.currentX += dy;
-                        if(carModel) { 
-                            carModel.rotation.y = STATE.rotation.currentY; 
-                            carModel.rotation.x = STATE.rotation.currentX; 
-                        }
+                        STATE.targetRotation.x += dy; STATE.targetRotation.y += dx;
+                        STATE.currentRotation.x = STATE.targetRotation.x; STATE.currentRotation.y = STATE.targetRotation.y;
+                        if(carModel) { carModel.rotation.y = STATE.currentRotation.y; carModel.rotation.x = STATE.currentRotation.x; }
                     }
-
-                    touchStartX = x;
-                    touchStartY = y;
+                    touchStartX = x; touchStartY = y;
                 }
             }, {passive: false});
 
             el.addEventListener('touchend', (e) => {
                 isTouching = false;
                 const now = Date.now();
-                if (now - touchLastTap < 300) {
-                    toggleMode();
-                }
+                if (now - touchLastTap < 300) toggleMode();
                 touchLastTap = now;
             });
             
             let longPressTimer;
-            el.addEventListener('touchstart', () => {
-                longPressTimer = setTimeout(() => {
-                    if(isGalleryMode) triggerFireworkMode();
-                }, 1500);
-            });
+            el.addEventListener('touchstart', () => { longPressTimer = setTimeout(() => { if(isGalleryMode) triggerFireworkMode(); }, 1500); });
             el.addEventListener('touchend', () => clearTimeout(longPressTimer));
         }
 
@@ -494,32 +470,17 @@
         }
 
         function setupBackgroundParticles() {
-            // Giảm mạnh số lượng hạt background trên mobile
             const count = isMobile ? 200 : 1500;
             bgParticleGroup = new THREE.Group(); bgParticleGroup.position.z = -12; scene.add(bgParticleGroup);
             const starGeo = new THREE.BufferGeometry(); const starPos = [];
             for(let i=0; i<count; i++) starPos.push((Math.random()-0.5)*180, (Math.random()-0.5)*120, (Math.random()-0.5)*60);
             starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
             bgParticleGroup.add(new THREE.Points(starGeo, new THREE.PointsMaterial({color: 0xffeebb, size: 0.15, transparent: true, opacity: 0.8})));
-            
-            if (!isMobile) { 
-                const bokehGeo = new THREE.BufferGeometry(); const bokehPos = []; const bokehColors = [];
-                const colorPalette = [new THREE.Color('#ff0033'), new THREE.Color('#ffcc00'), new THREE.Color('#ffffff')];
-                for(let i=0; i<50; i++) {
-                    bokehPos.push((Math.random()-0.5)*140, (Math.random()-0.5)*90, (Math.random()-0.5)*40);
-                    const color = colorPalette[Math.floor(Math.random() * colorPalette.length)];
-                    bokehColors.push(color.r, color.g, color.b);
-                }
-                bokehGeo.setAttribute('position', new THREE.Float32BufferAttribute(bokehPos, 3));
-                bokehGeo.setAttribute('color', new THREE.Float32BufferAttribute(bokehColors, 3));
-                bgParticleGroup.add(new THREE.Points(bokehGeo, new THREE.PointsMaterial({size: 3.0, vertexColors: true, map: textureCache['Circle'], transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false})));
-            }
         }
 
         function updateBackgroundParticles(time, dt) {
             if(!bgParticleGroup) return;
             bgParticleGroup.rotation.z = Math.sin(time * 0.02) * 0.02; bgParticleGroup.rotation.y = Math.sin(time * 0.03) * 0.03;
-            if(camera) { bgParticleGroup.position.x = camera.position.x * 0.2; bgParticleGroup.position.y = camera.position.y * 0.2; }
         }
 
         function createPolaroids() {
@@ -533,7 +494,6 @@
                 const x = radiusBase * Math.cos(theta); const z = radiusBase * Math.sin(theta); const targetRotY = Math.atan2(x, z) + Math.PI;
                 polaroid.userData = { targetPos: new THREE.Vector3(x + (Math.random()-0.5)*0.2, yBase + (Math.random()-0.5)*0.3, z + (Math.random()-0.5)*0.2), startPos: new THREE.Vector3(x * 5, yBase * 5, z * 5), floatOffset: Math.random() * 100, targetRot: { y: targetRotY, z: (Math.random() - 0.5) * 0.2 }, originalIndex: i };
                 polaroid.position.copy(polaroid.userData.startPos); polaroid.visible = false; polaroidGroup.add(polaroid);
-                if(ENABLE_SHADOWS) polaroid.castShadow = true; 
             }
             scene.add(polaroidGroup);
         }
@@ -640,7 +600,7 @@
             
             hands.setOptions({
                 maxNumHands: 1, 
-                modelComplexity: 0, // Dùng model nhẹ nhất
+                modelComplexity: 0, // Dùng model siêu nhẹ
                 minDetectionConfidence: 0.5, 
                 minTrackingConfidence: 0.5
             }); 
@@ -660,28 +620,21 @@
                     else if (isFist) STATE.hand.gesture = 'FIST';
                     else if (pinchDist < 0.05) STATE.hand.gesture = 'PINCH'; 
                     else STATE.hand.gesture = 'OPEN';
-                    
-                    if (!isMobile) { 
-                         const g = STATE.hand.gesture;
-                         stats.innerText = g + " | CAMERAMOD";
-                    }
-                } else { if(STATE.hand.detected) { STATE.hand.detected = false; STATE.hand.gesture = 'NONE'; } stats.innerText = "SCANNING..."; }
+                } else { if(STATE.hand.detected) { STATE.hand.detected = false; STATE.hand.gesture = 'NONE'; } }
                 ctx.restore();
             });
 
-            // --- TỐI ƯU HÓA: THROTTLING ---
-            // Chỉ gửi dữ liệu cho AI mỗi 4 frame một lần
+            // --- KỸ THUẬT THROTTLING (Bóp nghẹt AI) ---
             let frameCounter = 0;
-            const skipFrames = isMobile ? 4 : 2; 
-
             const cameraUtils = new Camera(video, { 
                 onFrame: async () => { 
-                    if (frameCounter % skipFrames === 0) {
+                    // Chỉ gửi cho AI xử lý mỗi 8 frame 1 lần (nếu là mobile)
+                    if (frameCounter % AI_SKIP_FRAMES === 0) {
                         await hands.send({image: video}); 
                     }
                     frameCounter++;
                 }, 
-                width: 320, // Giảm độ phân giải đầu vào
+                width: 320, // Độ phân giải đầu vào thấp để nhẹ
                 height: 240 
             }); 
             cameraUtils.start();
@@ -709,15 +662,33 @@
             lastGesture = currentGesture;
 
             if (isTouching) {
+                // Đã xử lý trong event listener
             } else if (STATE.hand.detected) {
-                const ty = (STATE.hand.x - 0.5) * (Math.PI * 6.0); const tx = (STATE.hand.y - 0.5) * (Math.PI * 1.0); 
+                // Tính toán vị trí mục tiêu
+                const targetY = (STATE.hand.x - 0.5) * (Math.PI * 6.0); 
+                const targetX = (STATE.hand.y - 0.5) * (Math.PI * 1.0); 
+                
+                // Dùng kỹ thuật LERP (Linear Interpolation) để làm mượt chuyển động
+                // Vì AI cập nhật chậm, nên phải dùng cái này để tay không bị giật
+                STATE.currentRotation.x += (targetX - STATE.currentRotation.x) * 0.1;
+                STATE.currentRotation.y += (targetY - STATE.currentRotation.y) * 0.1;
+
                 if (inspectedPhoto === null) {
-                    if (!isGalleryMode) { STATE.rotation.currentY += (ty - STATE.rotation.currentY) * SCENE_CONFIG.rotateSpeed; STATE.rotation.currentX += (tx - STATE.rotation.currentX) * SCENE_CONFIG.rotateSpeed; if(carModel) { carModel.rotation.y = STATE.rotation.currentY; carModel.rotation.x = STATE.rotation.currentX; } } 
-                    else if(carModel) { carModel.rotation.y += (ty - carModel.rotation.y) * 0.08; carModel.rotation.x += (tx - carModel.rotation.x) * 0.08; }
+                     if (!isGalleryMode) { 
+                        if(carModel) { carModel.rotation.y = STATE.currentRotation.y; carModel.rotation.x = STATE.currentRotation.x; }
+                     } 
+                     else if(carModel) { 
+                        carModel.rotation.y = STATE.currentRotation.y * 0.5; 
+                        carModel.rotation.x = STATE.currentRotation.x * 0.5; 
+                     }
                 }
             } else if(carModel && !isGalleryMode && inspectedPhoto === null) { 
+                // Tự xoay khi không chạm/không dùng tay
                 carModel.rotation.y += 0.4 * dt; 
+                // Từ từ đưa về vị trí cân bằng
                 carModel.rotation.x *= 0.95; 
+                STATE.currentRotation.y = carModel.rotation.y;
+                STATE.currentRotation.x = carModel.rotation.x;
             }
 
             if (!isGalleryMode) {
@@ -729,7 +700,6 @@
             }
             if (carModel) { carModel.position.y += jarOffsetY; if(jarOffsetY < -2) carModel.scale.setScalar((isZoomedIn ? SCENE_CONFIG.scaleNear : SCENE_CONFIG.scaleFar) * Math.max(0, 1 - (Math.abs(jarOffsetY)/10))); }
             
-            // Tối ưu render loop
             if (composer && ENABLE_POST_PROCESSING) composer.render();
             else renderer.render(scene, camera);
         }
