@@ -141,18 +141,13 @@
         import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
         import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
-        // --- CẤU HÌNH SMART OPTIMIZATION ---
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 800;
         
-        // Vẫn bật hiệu ứng đẹp, nhưng sẽ tinh chỉnh thông số
         const ENABLE_POST_PROCESSING = true; 
         
-        // Giảm số lượng để đỡ lag
         const TOTAL_PHOTOS = isMobile ? 8 : 20; 
         const PARTICLE_RATIO = isMobile ? 0.3 : 1.0; 
         
-        // QUAN TRỌNG: Tốc độ quét AI. Mobile quét chậm lại để dành CPU cho việc khác
-        // Số frame bỏ qua trước khi quét lần tiếp theo
         const AI_SKIP_FRAMES = isMobile ? 8 : 2; 
 
         const LYRICS_DATA = [{time:0.00,text:"Last Christmas, I gave you my heart"},{time:4.00,text:"But the very next day, you gave it away"},{time:7.13,text:"Last Christmas, I gave you my heart"},{time:11.08,text:"But the very next day, you gave it away"},{time:15.08,text:"This year, to save me from tears"},{time:18.99,text:"I'll give it to someone special"},{time:23.12,text:"Last Christmas, I gave you my heart"},{time:27.02,text:"But the very next day, you gave it away"},{time:31.06,text:"This year, to save me from tears"},{time:34.97,text:"I'll give it to someone special"}];
@@ -179,7 +174,6 @@
         let isGalleryMode = false, lastGesture = 'NONE', isZoomedIn = false, lastSwitchTime = 0, lastDropTime = 0, jarOffsetY = 0, inspectedPhoto = null;
         const SWITCH_COOLDOWN = 1.0;
         
-        // Target Rotation dùng để làm mượt chuyển động khi AI update chậm
         const STATE = { 
             hand: { detected: false, x: 0.5, y: 0.5, gesture: 'NONE' }, 
             targetRotation: { x: 0, y: 0 },
@@ -344,10 +338,8 @@
             camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 1000);
             camera.position.set(0, 0, SCENE_CONFIG.camZFar);
             
-            // --- RENDERER OPTIMIZATION ---
             renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" }); 
             renderer.setSize(window.innerWidth, window.innerHeight);
-            // Giới hạn độ phân giải ở mức 1.0 (không dùng Retina để nhẹ máy)
             renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
             renderer.toneMappingExposure = 1.0;
@@ -359,7 +351,6 @@
                 composer = new EffectComposer(renderer);
                 composer.addPass(renderScene);
 
-                // Giảm độ phân giải của Bloom pass để nhẹ hơn
                 const bloomRes = new THREE.Vector2(window.innerWidth/2, window.innerHeight/2);
                 bloomPass = new UnrealBloomPass(bloomRes, 1.5, 0.4, 0.85);
                 bloomPass.threshold = 0.85; bloomPass.strength = 0.8; bloomPass.radius = 0.5;
@@ -600,7 +591,7 @@
             
             hands.setOptions({
                 maxNumHands: 1, 
-                modelComplexity: 0, // Dùng model siêu nhẹ
+                modelComplexity: 0, 
                 minDetectionConfidence: 0.5, 
                 minTrackingConfidence: 0.5
             }); 
@@ -624,17 +615,15 @@
                 ctx.restore();
             });
 
-            // --- KỸ THUẬT THROTTLING (Bóp nghẹt AI) ---
             let frameCounter = 0;
             const cameraUtils = new Camera(video, { 
                 onFrame: async () => { 
-                    // Chỉ gửi cho AI xử lý mỗi 8 frame 1 lần (nếu là mobile)
                     if (frameCounter % AI_SKIP_FRAMES === 0) {
                         await hands.send({image: video}); 
                     }
                     frameCounter++;
                 }, 
-                width: 320, // Độ phân giải đầu vào thấp để nhẹ
+                width: 320, 
                 height: 240 
             }); 
             cameraUtils.start();
@@ -662,14 +651,11 @@
             lastGesture = currentGesture;
 
             if (isTouching) {
-                // Đã xử lý trong event listener
+                
             } else if (STATE.hand.detected) {
-                // Tính toán vị trí mục tiêu
                 const targetY = (STATE.hand.x - 0.5) * (Math.PI * 6.0); 
                 const targetX = (STATE.hand.y - 0.5) * (Math.PI * 1.0); 
                 
-                // Dùng kỹ thuật LERP (Linear Interpolation) để làm mượt chuyển động
-                // Vì AI cập nhật chậm, nên phải dùng cái này để tay không bị giật
                 STATE.currentRotation.x += (targetX - STATE.currentRotation.x) * 0.1;
                 STATE.currentRotation.y += (targetY - STATE.currentRotation.y) * 0.1;
 
@@ -683,9 +669,7 @@
                      }
                 }
             } else if(carModel && !isGalleryMode && inspectedPhoto === null) { 
-                // Tự xoay khi không chạm/không dùng tay
                 carModel.rotation.y += 0.4 * dt; 
-                // Từ từ đưa về vị trí cân bằng
                 carModel.rotation.x *= 0.95; 
                 STATE.currentRotation.y = carModel.rotation.y;
                 STATE.currentRotation.x = carModel.rotation.x;
